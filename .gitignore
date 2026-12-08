@@ -1,0 +1,49 @@
+# Private datasets and documents
+dataset/
+proposals/
+annotated_dataset/
+*.docx
+*.pdf
+
+# Database files
+database/
+*.db
+*.sqlite
+*.sqlite3
+
+# Trained models
+models/
+*.pt
+*.pth
+*.joblib
+*.pkl
+
+# Sensitive extraction and annotation results
+output/
+annotation_corrections.csv
+annotation_review.csv
+flair_extraction_results.csv
+spacy_v3_extraction.csv
+spacy_dataset_split_v3.json
+train_full.txt
+train_full_cleaned.txt
+
+# Large compressed files
+*.zip
+*.rar
+
+# Python temporary files
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Environment and credentials
+.env
+.venv/
+venv/
+credentials.json
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
