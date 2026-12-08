@@ -1,0 +1,7 @@
+TEST,STATUS,DETAILS
+Database storage,PASS,"39 stored, 0 missing, 0 extra"
+Exact entity search,PASS,1 matching documents
+Similar entity search,PASS,1 similar documents
+No matching results,PASS,0 documents returned
+Document retrieval,PASS,Retrieve stored document text
+Entity highlighting,PASS,Generate highlighted entity markup
