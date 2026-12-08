@@ -195,6 +195,7 @@ page = st.sidebar.radio(
     "Navigation",
     [
         "Dashboard",
+        "Upload Document",
         "Search Documents",
         "Database Management",
         "Document Retrieval",
@@ -256,6 +257,225 @@ if page == "Dashboard":
     st.bar_chart(
         df["PROPERTY_TYPE"].value_counts()
     )
+
+
+# DOCUMENT UPLOAD AND ENTITY EXTRACTION
+
+elif page == "Upload Document":
+
+    from docx import Document
+
+    st.title("Upload Tenancy Agreement")
+
+    st.info(
+        "Public demonstration: upload fictional or "
+        "anonymised documents only. Records are temporary."
+    )
+
+    st.caption(
+        "Automatic extraction using rule-based NLP. "
+        "Trained spaCy and Flair models are not connected yet."
+    )
+
+    uploaded_file = st.file_uploader(
+        "Upload a tenancy agreement",
+        type=["docx", "txt"]
+    )
+
+    def extract_uploaded_text(file):
+
+        if file.name.lower().endswith(".docx"):
+
+            document = Document(file)
+            parts = []
+
+            for paragraph in document.paragraphs:
+                if paragraph.text.strip():
+                    parts.append(paragraph.text)
+
+            for table in document.tables:
+                for row in table.rows:
+                    parts.append(
+                        " | ".join(
+                            cell.text for cell in row.cells
+                        )
+                    )
+
+            return "\n".join(parts)
+
+        return file.getvalue().decode(
+            "utf-8", errors="replace"
+        )
+
+    def extract_entities(text):
+
+        patterns = {
+            "OWNER_NAME": [
+                r"(?:owner|landlord)\s*[:\-]?\s*([A-Za-z][A-Za-z .@'-]+?)(?=\s+(?:agrees|has|shall|is|and)\b|[,;\n]|$)",
+                r"([A-Za-z][A-Za-z .@'-]+?)\s+is the owner"
+            ],
+
+            "TENANT_NAME": [
+                r"tenant\s*[:\-]?\s*([A-Za-z][A-Za-z .@'-]+?)(?=\s+(?:agrees|has|shall|is|and)\b|[,;\n]|$)",
+                r"([A-Za-z][A-Za-z .@'-]+?)\s+is the tenant"
+            ],
+
+            "PROPERTY_ADDRESS": [
+                r"(?:property address|address|located at)\s*[:\-]?\s*([^\n;]+?)(?=\.\s|\n|$)"
+            ],
+
+            "PROPERTY_TYPE": [
+                r"\b(service residence|condominium|apartment|terrace house|bungalow|semi-detached|flat|studio)\b"
+            ],
+
+            "MONTHLY_RENT": [
+                r"(?:monthly rent|rental per month|monthly rental)\s*(?:is|of|:)?\s*(RM\s*[\d,]+(?:\.\d{2})?)",
+                r"(RM\s*[\d,]+(?:\.\d{2})?)\s*(?:per month|monthly)"
+            ],
+
+            "DEPOSIT": [
+                r"(?:security deposit|deposit)\s*(?:is|of|:)?\s*(RM\s*[\d,]+(?:\.\d{2})?)"
+            ],
+
+            "TENANCY_DURATION": [
+                r"(\d+\s*(?:months?|years?))"
+            ],
+
+            "TENANCY_START": [
+                r"(?:starting from|commencing on|start date|from)\s*[:\-]?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})",
+                r"(?:starting from|commencing on|start date|from)\s*[:\-]?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})"
+            ],
+
+            "TENANCY_END": [
+                r"(?:ending on|expiry date|end date|until|to)\s*[:\-]?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})",
+                r"(?:ending on|expiry date|end date|until|to)\s*[:\-]?\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})"
+            ]
+        }
+
+        entities = {}
+
+        for label in ENTITY_LABELS:
+
+            entities[label] = None
+
+            for pattern in patterns.get(label, []):
+
+                match = re.search(
+                    pattern,
+                    text,
+                    re.IGNORECASE
+                )
+
+                if match:
+                    entities[label] = match.group(1).strip()
+                    break
+
+        return entities
+
+    if uploaded_file is not None:
+
+        try:
+            document_text = extract_uploaded_text(
+                uploaded_file
+            )
+
+        except Exception:
+            st.error("Unable to read the uploaded document.")
+            st.stop()
+
+        if not document_text.strip():
+            st.warning("No readable text found.")
+            st.stop()
+
+        st.subheader("Original Document Text")
+
+        with st.expander("View extracted document text"):
+            st.text(document_text)
+
+        entities = extract_entities(document_text)
+
+        detected = sum(
+            bool(value)
+            for value in entities.values()
+        )
+
+        st.metric(
+            "Entity Categories Detected",
+            f"{detected}/9"
+        )
+
+        st.subheader("Review and Correct Extracted Entities")
+
+        with st.form("upload_review_form"):
+
+            corrected = {}
+
+            for label in ENTITY_LABELS:
+
+                corrected[label] = st.text_input(
+                    label.replace("_", " ").title(),
+                    value=entities[label] or ""
+                )
+
+            submitted = st.form_submit_button(
+                "Save to Database"
+            )
+
+            if submitted:
+
+                existing = conn.execute(
+                    "SELECT DOCUMENT_ID "
+                    "FROM tenancy_records "
+                    "WHERE DOCUMENT_NAME = ?",
+                    (uploaded_file.name,)
+                ).fetchone()
+
+                if existing:
+
+                    st.warning(
+                        "This document already exists."
+                    )
+
+                else:
+
+                    columns = ", ".join(ENTITY_LABELS)
+
+                    placeholders = ", ".join(
+                        ["?"] * len(ENTITY_LABELS)
+                    )
+
+                    values = [
+                        corrected[label].strip() or None
+                        for label in ENTITY_LABELS
+                    ]
+
+                    conn.execute(
+                        f"INSERT INTO tenancy_records "
+                        f"(DOCUMENT_NAME, {columns}, DOCUMENT_TEXT) "
+                        f"VALUES (?, {placeholders}, ?)",
+                        [uploaded_file.name]
+                        + values
+                        + [document_text]
+                    )
+
+                    conn.commit()
+
+                    st.success(
+                        "Document successfully saved "
+                        "to the session database!"
+                    )
+
+        st.subheader("Automatic Entity Highlighting")
+
+        st.markdown(
+            '<div style="line-height:2.8;">'
+            + highlight_document(
+                document_text, entities
+            )
+            + '</div>',
+            unsafe_allow_html=True
+        )
+
 
 # SEARCH DOCUMENTS
 
