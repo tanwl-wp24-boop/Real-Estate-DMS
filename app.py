@@ -1,0 +1,469 @@
+
+import streamlit as st
+import pandas as pd
+import sqlite3
+import re
+import html
+from difflib import SequenceMatcher
+
+# PAGE CONFIGURATION
+
+st.set_page_config(
+    page_title="Real Estate DMS",
+    page_icon="🏠",
+    layout="wide"
+)
+
+# DATABASE
+
+if "conn" not in st.session_state:
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+
+    conn.execute("""
+        CREATE TABLE tenancy_records (
+            DOCUMENT_ID INTEGER PRIMARY KEY,
+            DOCUMENT_NAME TEXT,
+            OWNER_NAME TEXT,
+            TENANT_NAME TEXT,
+            PROPERTY_ADDRESS TEXT,
+            PROPERTY_TYPE TEXT,
+            MONTHLY_RENT TEXT,
+            DEPOSIT TEXT,
+            TENANCY_DURATION TEXT,
+            TENANCY_START TEXT,
+            TENANCY_END TEXT,
+            DOCUMENT_TEXT TEXT
+        )
+    """)
+
+    records = [
+        (1, "Tenancy_001.docx", "Alex Example", "Jordan Example",
+         "Unit A-01, Sample Residence, Kuala Lumpur",
+         "Condominium", "RM1500", "RM4500", "12 months",
+         "01/01/2026", "31/12/2026",
+         "Alex Example is the owner and Jordan Example is the tenant. "
+         "The property is a Condominium located at Unit A-01, "
+         "Sample Residence, Kuala Lumpur. The monthly rent is RM1500 "
+         "with a deposit of RM4500. The tenancy period is 12 months "
+         "from 01/01/2026 to 31/12/2026."),
+
+        (2, "Tenancy_002.docx", "Sam Example", "Taylor Example",
+         "Unit B-02, Sample Apartment, Penang",
+         "Apartment", "RM1200", "RM3600", "12 months",
+         "01/02/2026", "31/01/2027",
+         "Sam Example is the owner and Taylor Example is the tenant. "
+         "The property is an Apartment located at Unit B-02, "
+         "Sample Apartment, Penang. The monthly rent is RM1200 "
+         "with a deposit of RM3600. The tenancy period is 12 months "
+         "from 01/02/2026 to 31/01/2027."),
+
+        (3, "Tenancy_003.docx", "Morgan Example", "Casey Example",
+         "Unit C-03, Sample Heights, Selangor",
+         "Service Residence", "RM2200", "RM6600", "24 months",
+         "01/03/2026", "28/02/2028",
+         "Morgan Example is the owner and Casey Example is the tenant. "
+         "The property is a Service Residence located at Unit C-03, "
+         "Sample Heights, Selangor. The monthly rent is RM2200 "
+         "with a deposit of RM6600. The tenancy period is 24 months "
+         "from 01/03/2026 to 28/02/2028.")
+    ]
+
+    conn.executemany("""
+        INSERT INTO tenancy_records
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, records)
+
+    conn.commit()
+    st.session_state.conn = conn
+
+conn = st.session_state.conn
+
+ENTITY_LABELS = [
+    "OWNER_NAME",
+    "TENANT_NAME",
+    "PROPERTY_ADDRESS",
+    "PROPERTY_TYPE",
+    "MONTHLY_RENT",
+    "DEPOSIT",
+    "TENANCY_DURATION",
+    "TENANCY_START",
+    "TENANCY_END"
+]
+
+def load_records():
+    return pd.read_sql_query(
+        "SELECT * FROM tenancy_records", conn
+    )
+
+# EXACT AND SIMILAR SEARCH
+
+def normalize_search_text(value):
+    return " ".join(str(value).lower().split())
+
+def search_records(feature, keyword, threshold=0.6):
+    data = load_records()
+
+    keyword = normalize_search_text(keyword)
+
+    values = data[feature].fillna("").apply(
+        normalize_search_text
+    )
+
+    exact = data[values == keyword].copy()
+
+    if not exact.empty:
+        exact["MATCH_TYPE"] = "Exact"
+        exact["SIMILARITY"] = 1.0
+        return exact
+
+    data["SIMILARITY"] = values.apply(
+        lambda value: SequenceMatcher(
+            None, keyword, value
+        ).ratio()
+    )
+
+    results = data[
+        data["SIMILARITY"] >= threshold
+    ].copy()
+
+    results["MATCH_TYPE"] = "Similar"
+
+    return results.sort_values(
+        "SIMILARITY", ascending=False
+    )
+
+# ENTITY HIGHLIGHTING
+
+def highlight_document(text, entities):
+
+    colors = [
+        "#FDE68A", "#BFDBFE", "#BBF7D0",
+        "#FBCFE8", "#DDD6FE", "#FED7AA",
+        "#A5F3FC", "#FECACA", "#D9F99D"
+    ]
+
+    matches = []
+
+    for label, color in zip(ENTITY_LABELS, colors):
+
+        value = entities.get(label)
+
+        if pd.isna(value) or not str(value).strip():
+            continue
+
+        for match in re.finditer(
+            re.escape(str(value)), text, re.IGNORECASE
+        ):
+            matches.append(
+                (match.start(), match.end(), label, color)
+            )
+
+    matches.sort(key=lambda x: (x[0], -(x[1] - x[0])))
+
+    output = ""
+    position = 0
+
+    for start, end, label, color in matches:
+
+        if start < position:
+            continue
+
+        output += html.escape(text[position:start])
+
+        output += (
+            f'<mark style="background:{color};'
+            f'color:#111;padding:4px;border-radius:4px;">'
+            f'{html.escape(text[start:end])}'
+            f' <small><b>{label}</b></small></mark>'
+        )
+
+        position = end
+
+    output += html.escape(text[position:])
+
+    return output
+
+# SIDEBAR
+
+st.sidebar.title("🏠 Real Estate DMS")
+
+st.sidebar.caption(
+    "Natural Language Processing Project"
+)
+
+page = st.sidebar.radio(
+    "Navigation",
+    [
+        "Dashboard",
+        "Search Documents",
+        "Database Management",
+        "Document Retrieval",
+        "Rental Classification",
+        "System Evaluation"
+    ]
+)
+
+st.sidebar.info(
+    "Demonstration mode: fictional tenancy records only. "
+    "Changes are temporary."
+)
+
+df = load_records()
+
+# DASHBOARD
+
+if page == "Dashboard":
+
+    st.title("Real Estate Document Management System")
+
+    st.write(
+        "An NLP-based system for managing, searching "
+        "and retrieving tenancy agreement information."
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    populated = sum(
+        (
+            df[label].notna()
+            & df[label].fillna("").astype(str).str.strip().ne("")
+        ).sum()
+        for label in ENTITY_LABELS
+    )
+
+    total_fields = len(df) * len(ENTITY_LABELS)
+
+    coverage = (
+        populated / total_fields * 100
+        if total_fields else 0
+    )
+
+    col1.metric("Documents", len(df))
+    col2.metric("Entity Categories", len(ENTITY_LABELS))
+    col3.metric("Entity Coverage", f"{coverage:.1f}%")
+    col4.metric("Database", "Connected")
+
+    st.subheader("Document Overview")
+
+    st.dataframe(
+        df.drop(columns=["DOCUMENT_TEXT"]),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    st.subheader("Property Types")
+
+    st.bar_chart(
+        df["PROPERTY_TYPE"].value_counts()
+    )
+
+# SEARCH DOCUMENTS
+
+elif page == "Search Documents":
+
+    st.title("Search Tenancy Documents")
+
+    feature = st.selectbox(
+        "Search by entity",
+        ENTITY_LABELS
+    )
+
+    keyword = st.text_input(
+        "Enter search keyword"
+    )
+
+    threshold = st.slider(
+        "Similarity threshold",
+        0.0, 1.0, 0.6, 0.05
+    )
+
+    if st.button("Search", type="primary"):
+
+        if not keyword.strip():
+            st.warning("Please enter a keyword.")
+
+        else:
+            results = search_records(
+                feature, keyword, threshold
+            )
+
+            if results.empty:
+                st.warning("No matching documents found.")
+
+            else:
+                st.success(
+                    f"{len(results)} matching documents found."
+                )
+
+                st.dataframe(
+                    results.drop(columns=["DOCUMENT_TEXT"]),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+# DATABASE MANAGEMENT
+
+elif page == "Database Management":
+
+    st.title("Database Management")
+
+    st.dataframe(
+        df.drop(columns=["DOCUMENT_TEXT"]),
+        use_container_width=True,
+        hide_index=True
+    )
+
+    selected_id = st.selectbox(
+        "Select document ID",
+        df["DOCUMENT_ID"].tolist()
+    )
+
+    record = df[
+        df["DOCUMENT_ID"] == selected_id
+    ].iloc[0]
+
+    with st.form("edit_record"):
+
+        st.subheader("Edit Tenancy Information")
+
+        updated = {}
+
+        for label in ENTITY_LABELS:
+            updated[label] = st.text_input(
+                label.replace("_", " ").title(),
+                value=str(record[label])
+                if pd.notna(record[label]) else ""
+            )
+
+        if st.form_submit_button("Save Changes"):
+
+            assignments = ", ".join(
+                f"{label} = ?" for label in ENTITY_LABELS
+            )
+
+            values = [
+                updated[label].strip() or None
+                for label in ENTITY_LABELS
+            ]
+
+            conn.execute(
+                f"UPDATE tenancy_records SET {assignments} "
+                "WHERE DOCUMENT_ID = ?",
+                values + [int(selected_id)]
+            )
+
+            conn.commit()
+
+            st.success("Record updated for this session.")
+            st.rerun()
+
+# DOCUMENT RETRIEVAL
+
+elif page == "Document Retrieval":
+
+    st.title("Document Retrieval and Entity Highlighting")
+
+    selected = st.selectbox(
+        "Select document",
+        df["DOCUMENT_NAME"].tolist()
+    )
+
+    record = df[
+        df["DOCUMENT_NAME"] == selected
+    ].iloc[0]
+
+    entities = {
+        label: record[label]
+        for label in ENTITY_LABELS
+    }
+
+    st.subheader("Extracted Entities")
+
+    st.dataframe(
+        pd.DataFrame({
+            "Entity": list(entities.keys()),
+            "Value": list(entities.values())
+        }),
+        hide_index=True,
+        use_container_width=True
+    )
+
+    st.subheader("Highlighted Document")
+
+    highlighted = highlight_document(
+        record["DOCUMENT_TEXT"], entities
+    )
+
+    st.markdown(
+        f'<div style="line-height:2.8;">'
+        f'{highlighted}</div>',
+        unsafe_allow_html=True
+    )
+
+# RENTAL CLASSIFICATION
+
+elif page == "Rental Classification":
+
+    st.title("Rental Tier Classification")
+
+    st.info(
+        "This demonstration uses illustrative rental thresholds, "
+        "not the trained machine learning model."
+    )
+
+    rent = st.number_input(
+        "Monthly rent (RM)",
+        min_value=0,
+        value=1500,
+        step=100
+    )
+
+    if st.button("Classify Rental Tier"):
+
+        if rent < 1000:
+            tier = "Low"
+        elif rent < 2000:
+            tier = "Mid"
+        else:
+            tier = "High"
+
+        st.metric("Demonstration Rental Tier", tier)
+
+# SYSTEM EVALUATION
+
+elif page == "System Evaluation":
+
+    st.title("System Evaluation")
+
+    st.caption("Coverage of the current demonstration database")
+
+    coverage = []
+
+    for label in ENTITY_LABELS:
+
+        populated = (
+            df[label].notna()
+            & df[label].fillna("").astype(str).str.strip().ne("")
+        ).sum()
+
+        coverage.append({
+            "Entity": label,
+            "Coverage (%)": populated / len(df) * 100
+        })
+
+    coverage_df = pd.DataFrame(coverage)
+
+    st.bar_chart(
+        coverage_df.set_index("Entity")
+    )
+
+    st.dataframe(
+        coverage_df,
+        hide_index=True,
+        use_container_width=True
+    )
+
+    st.info(
+        "Entity coverage measures populated fields, "
+        "not extraction accuracy."
+    )
