@@ -429,13 +429,63 @@ elif page == "Rental Classification":
 
         st.metric("Demonstration Rental Tier", tier)
 
+
 # SYSTEM EVALUATION
 
 elif page == "System Evaluation":
 
+    from pathlib import Path
+
     st.title("System Evaluation")
 
-    st.caption("Coverage of the current demonstration database")
+    st.write(
+        "Evaluation results from the Real Estate DMS "
+        "model training and system testing."
+    )
+
+    st.subheader("Actual Project Evaluation Results")
+
+    st.caption(
+        "These results were generated during the original "
+        "Google Colab experiments, not from the fictional "
+        "Streamlit demonstration database."
+    )
+
+    project_folder = Path(__file__).resolve().parent
+
+    graph_files = sorted([
+        path for path in project_folder.rglob("*.png")
+        if not any(
+            part.startswith(".")
+            for part in path.relative_to(project_folder).parts
+        )
+    ])
+
+    if graph_files:
+
+        for graph in graph_files:
+
+            graph_title = (
+                graph.stem
+                .replace("_", " ")
+                .replace("-", " ")
+                .title()
+            )
+
+            st.subheader(graph_title)
+
+            st.image(
+                str(graph),
+                use_container_width=True
+            )
+
+            st.divider()
+
+    else:
+
+        st.warning("No evaluation graphs found in the repository.")
+
+    st.subheader("Current Demonstration Database Coverage")
 
     coverage = []
 
@@ -448,7 +498,10 @@ elif page == "System Evaluation":
 
         coverage.append({
             "Entity": label,
-            "Coverage (%)": populated / len(df) * 100
+            "Coverage (%)": (
+                populated / len(df) * 100
+                if len(df) else 0
+            )
         })
 
     coverage_df = pd.DataFrame(coverage)
