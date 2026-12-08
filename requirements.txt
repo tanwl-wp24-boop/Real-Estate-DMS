@@ -1,0 +1,17 @@
+easyocr
+opencv-python-headless
+numpy
+pandas
+matplotlib
+Pillow
+spacy
+flair
+torch
+torchvision
+scikit-learn
+python-docx
+docx2txt
+python-dateutil
+ipywidgets
+tqdm
+joblib
