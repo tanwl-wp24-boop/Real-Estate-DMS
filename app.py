@@ -609,12 +609,92 @@ elif page == "Upload Document":
 
     uploaded_file = st.file_uploader(
         "Upload a tenancy agreement",
-        type=["docx", "txt"]
+        type=["docx", "txt", "jpg", "jpeg", "png"]
     )
+
+
+    @st.cache_resource
+    def load_ocr_model():
+        import easyocr
+
+        return easyocr.Reader(
+            ["en", "ms"],
+            gpu=False
+        )
+
+    def extract_image_text(file):
+        import numpy as np
+        from PIL import Image, ImageOps
+
+        image = Image.open(file)
+        image = ImageOps.exif_transpose(image)
+        image.thumbnail((1600, 1600))
+        image = image.convert("RGB")
+
+        reader = load_ocr_model()
+
+        results = reader.readtext(
+            np.array(image),
+            detail=0,
+            paragraph=False
+        )
+
+        return "\n".join(results)
+
+
+
+
+    @st.cache_resource
+    def load_ocr_model():
+        import easyocr
+
+        return easyocr.Reader(
+            ["en", "ms"],
+            gpu=False
+        )
 
     def extract_uploaded_text(file):
 
-        if file.name.lower().endswith(".docx"):
+        filename = file.name.lower()
+
+        # Image extraction using OCR
+        if filename.endswith((".jpg", ".jpeg", ".png")):
+
+            import numpy as np
+            import hashlib
+            from PIL import Image, ImageOps
+            from io import BytesIO
+
+            image_key = hashlib.sha256(
+                file.getvalue()
+            ).hexdigest()
+
+            if st.session_state.get("ocr_image_key") != image_key:
+
+                with st.spinner("Reading image using OCR..."):
+
+                    image = Image.open(BytesIO(file.getvalue()))
+                    image = ImageOps.exif_transpose(image)
+                    image.thumbnail((1600, 1600))
+                    image = image.convert("RGB")
+
+                    reader = load_ocr_model()
+
+                    results = reader.readtext(
+                        np.array(image),
+                        detail=0,
+                        paragraph=False
+                    )
+
+                    text = "\n".join(results)
+
+                st.session_state["ocr_text"] = text
+                st.session_state["ocr_image_key"] = image_key
+
+            return st.session_state["ocr_text"]
+
+        # Word document extraction
+        elif filename.endswith(".docx"):
 
             document = Document(file)
             parts = []
@@ -633,10 +713,15 @@ elif page == "Upload Document":
 
             return "\n".join(parts)
 
-        return file.getvalue().decode(
-            "utf-8", errors="replace"
-        )
+        # Text file extraction
+        elif filename.endswith(".txt"):
 
+            return file.getvalue().decode(
+                "utf-8", errors="replace"
+            )
+
+        else:
+            raise ValueError("Unsupported file format.")
     def extract_entities(text):
 
         patterns = {
