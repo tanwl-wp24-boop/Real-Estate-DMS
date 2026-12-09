@@ -253,6 +253,51 @@ if "public_db_conn" not in st.session_state:
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (*record, document_text))
 
+
+    # Load additional public demonstration records
+
+    import json
+
+    demo_json_path = (
+        Path(__file__).resolve().parent / "demo_records.json"
+    )
+
+    if demo_json_path.is_file():
+
+        with open(demo_json_path, "r", encoding="utf-8") as f:
+            additional_records = json.load(f)
+
+        for record in additional_records:
+
+            demo_conn.execute("""
+                INSERT OR IGNORE INTO tenancy_records (
+                    DOCUMENT_NAME,
+                    OWNER_NAME,
+                    TENANT_NAME,
+                    PROPERTY_ADDRESS,
+                    PROPERTY_TYPE,
+                    MONTHLY_RENT,
+                    DEPOSIT,
+                    TENANCY_DURATION,
+                    TENANCY_START,
+                    TENANCY_END,
+                    DOCUMENT_TEXT
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                record["DOCUMENT_NAME"],
+                record.get("OWNER_NAME"),
+                record.get("TENANT_NAME"),
+                record.get("PROPERTY_ADDRESS"),
+                record.get("PROPERTY_TYPE"),
+                record.get("MONTHLY_RENT"),
+                record.get("DEPOSIT"),
+                record.get("TENANCY_DURATION"),
+                record.get("TENANCY_START"),
+                record.get("TENANCY_END"),
+                record.get("DOCUMENT_TEXT")
+            ))
+
     demo_conn.commit()
 
     st.session_state.public_db_conn = demo_conn
