@@ -112,13 +112,30 @@ def load_spacy_model():
 def load_flair_model():
     import flair
     import torch
+    import requests
     from flair.models import SequenceTagger
+    from tempfile import TemporaryDirectory
 
     flair.device = torch.device("cpu")
+    url = "https://github.com/tanwl-wp24-boop/Real-Estate-DMS/releases/download/flair-v1/best-model-sf.pt"
+    with TemporaryDirectory() as temp:
+        path = Path(temp) / "best-model-sf.pt"
+        with requests.get(url, stream=True, timeout=(15, 120)) as response:
+            response.raise_for_status()
+            size = 0
+            with path.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    size += len(chunk)
+                    if size > 274732391:
+                        raise ValueError("Unexpected Flair model size")
+                    output.write(chunk)
+            if size != 274732391:
+                raise ValueError("Incomplete Flair model download")
+        model = SequenceTagger.load(str(path))
+        model.eval()
+        return model
 
-    return SequenceTagger.load(
-        str(MODEL_DIR / "best-model-sf.pt")
-    )
+
 
 @st.cache_resource
 def load_rental_keyword_model():
@@ -398,7 +415,7 @@ with st.sidebar:
     )
 
     st.caption("spaCy V3 and Hybrid NER: model files available" if ENABLE_TRAINED_MODELS else "spaCy V3 unavailable; validated rules available.")
-    st.caption("Flair NER remains local-only.")
+    st.caption("Flair NER: experimental on-demand loading.")
     st.caption("Rental models: files available" if ENABLE_RENTAL_MODELS else "Rental models: unavailable")
 
     st.divider()
@@ -500,7 +517,7 @@ if page == "Dashboard":
             st.markdown("### 🧠 Intelligent Extraction")
             st.write(
                 "Extract nine tenancy entity categories "
-                "using spaCy V3, Hybrid NER and validated rules."
+                "using spaCy V3, Hybrid NER, Flair and validated rules."
                 if ENABLE_TRAINED_MODELS else "Extract entities using validated rules."
             )
 
@@ -541,7 +558,7 @@ elif page == "Upload Document":
     )
 
     st.caption(
-        "Choose spaCy V3, Hybrid NER or validated rules. Flair remains local-only."
+        "Choose spaCy V3, Hybrid NER, Flair or validated rules."
         if ENABLE_TRAINED_MODELS else "Validated rules available; trained NER unavailable."
     )
 
@@ -673,8 +690,8 @@ elif page == "Upload Document":
             [
                 "Hybrid (spaCy V3 + Rules)",
                 "spaCy V3",
-                "Rule-Based (Validated)"
-            ] if ENABLE_TRAINED_MODELS else ["Rule-Based (Validated)"]
+                "Rule-Based (Validated)", "Flair"
+            ] if ENABLE_TRAINED_MODELS else ["Rule-Based (Validated)", "Flair"]
         )
 
         entities = {
@@ -690,9 +707,28 @@ elif page == "Upload Document":
                 for ent in doc.ents:
                     if ent.label_ in entities and not entities[ent.label_]:
                         entities[ent.label_] = ent.text
+            elif extraction_method == "Flair":
+                if len(document_text) > 5000:
+                    st.warning("For the experimental cloud Flair model, use a sample of at most 5,000 characters.")
+                    st.stop()
+                from flair.data import Sentence
+                with st.spinner("Loading Flair and extracting entities..."):
+                    tagger = load_flair_model()
+                    sentence = Sentence(document_text)
+                    tagger.predict(sentence)
+                mapping = {"PROPERTY": "PROPERTY_ADDRESS", "PROPERTY_T": "PROPERTY_TYPE",
+                           "MONTHLY": "MONTHLY_RENT", "TENANCY": "TENANCY_DURATION",
+                           "TENANCY_S": "TENANCY_START", "TENANCY_E": "TENANCY_END"}
+                for span in sentence.get_spans("ner"):
+                    original = span.get_label("ner").value
+                    label = mapping.get(original, original)
+                    if label in entities and not entities[label]:
+                        entities[label] = span.text
             else:
                 entities = rule_extract_entities(document_text)
         except Exception:
+            import logging
+            logging.exception("Entity extraction failed")
             st.error("Extraction failed. Try Rule-Based (Validated) or check the deployment logs.")
             st.stop()
 
