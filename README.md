@@ -1,5 +1,24 @@
 # Real Estate Document Management System (DMS)
 
+
+## 🌐 Live Web Application
+
+[![Launch Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://real-estate-dms-v2-vcrunohxnctxca7z7x22id.streamlit.app)
+
+The public demonstration includes:
+
+- Tenancy document management
+- Rule-based entity extraction
+- Exact and similarity-based search
+- SQLite database management
+- Document retrieval and entity highlighting
+- Original project evaluation results
+
+The public application uses fictional tenancy records to protect confidential information.
+
+The full local implementation additionally supports spaCy V3, Flair NER, Hybrid NER and trained rental classification models.
+
+
 ## Project Overview
 
 The Real Estate Document Management System is an NLP-based application designed to automate the extraction, organisation, classification and retrieval of real estate document information, particularly tenancy agreements.
