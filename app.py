@@ -609,7 +609,7 @@ elif page == "Upload Document":
 
     uploaded_file = st.file_uploader(
         "Upload a tenancy agreement",
-        type=["docx", "txt", "jpg", "jpeg", "png"]
+        type=["docx", "txt", "jpg", "jpeg", "png", "pdf"]
     )
 
 
@@ -692,6 +692,87 @@ elif page == "Upload Document":
                 st.session_state["ocr_image_key"] = image_key
 
             return st.session_state["ocr_text"]
+
+
+        # PDF document extraction
+        elif filename.endswith(".pdf"):
+
+            import pymupdf
+            import numpy as np
+            import hashlib
+
+            pdf_key = hashlib.sha256(
+                file.getvalue()
+            ).hexdigest()
+
+            if st.session_state.get("pdf_key") != pdf_key:
+
+                parts = []
+
+                with st.spinner("Extracting PDF text..."):
+
+                    with pymupdf.open(
+                        stream=file.getvalue(),
+                        filetype="pdf"
+                    ) as pdf:
+
+                        if len(pdf) > 10:
+                            raise ValueError(
+                                "Maximum 10 PDF pages allowed."
+                            )
+
+                        if pdf.needs_pass:
+                            raise ValueError(
+                                "Password-protected PDF is not supported."
+                            )
+
+                        for page in pdf:
+
+                            text = page.get_text(sort=True)
+
+                            # OCR for scanned pages
+                            if len(text.strip()) < 30:
+
+                                scale = min(
+                                    2.0,
+                                    1800 / max(
+                                        page.rect.width,
+                                        page.rect.height
+                                    )
+                                )
+
+                                pix = page.get_pixmap(
+                                    matrix=pymupdf.Matrix(scale, scale),
+                                    colorspace=pymupdf.csRGB,
+                                    alpha=False
+                                )
+
+                                image = np.frombuffer(
+                                    pix.samples,
+                                    dtype=np.uint8
+                                ).reshape(
+                                    pix.height,
+                                    pix.width,
+                                    3
+                                )
+
+                                reader = load_ocr_model()
+
+                                results = reader.readtext(
+                                    image,
+                                    detail=0,
+                                    paragraph=False
+                                )
+
+                                if results:
+                                    text = "\n".join(results)
+
+                            parts.append(text)
+
+                st.session_state["pdf_text"] = "\n".join(parts)
+                st.session_state["pdf_key"] = pdf_key
+
+            return st.session_state["pdf_text"]
 
         # Word document extraction
         elif filename.endswith(".docx"):
