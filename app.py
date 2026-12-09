@@ -14,15 +14,135 @@ st.set_page_config(
     layout="wide"
 )
 
-# DATABASE
 
-if "conn" not in st.session_state:
-    conn = sqlite3.connect(":memory:", check_same_thread=False)
+# CUSTOM WEBSITE STYLING
 
-    conn.execute("""
+st.markdown("""
+<style>
+
+    .stApp {
+        background-color: #F1F5F9;
+    }
+
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+        max-width: 1500px;
+    }
+
+    [data-testid="stSidebar"] {
+        background-color: #10243E;
+    }
+
+    [data-testid="stSidebar"] p,
+    [data-testid="stSidebar"] label,
+    [data-testid="stSidebar"] h1,
+    [data-testid="stSidebar"] h2,
+    [data-testid="stSidebar"] h3 {
+        color: #FFFFFF;
+    }
+
+    [data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-left: 5px solid #0D9488;
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    }
+
+    [data-testid="stMetricValue"] {
+        color: #10243E;
+        font-weight: 700;
+    }
+
+    .stButton > button,
+    .stFormSubmitButton > button {
+        border-radius: 8px;
+        font-weight: 600;
+    }
+
+    h1 {
+        color: #10243E;
+        font-weight: 750;
+    }
+
+    h2, h3 {
+        color: #1E3A5F;
+    }
+
+    [data-testid="stDataFrame"] {
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+    }
+
+    footer {
+        visibility: hidden;
+    }
+
+</style>
+""", unsafe_allow_html=True)
+
+
+
+# TRAINED NLP MODEL LOADERS
+
+from pathlib import Path
+from hybrid_ner import hybrid_extract_entities, rule_extract_entities
+
+
+MODEL_DIR = Path(__file__).resolve().parent / "models"
+
+# Public demo: trained artifacts have not been cleared for release.
+ENABLE_TRAINED_MODELS = False
+
+@st.cache_resource
+def load_spacy_model():
+    import spacy
+    return spacy.load(
+        MODEL_DIR / "spacy_tenancy_ner_v3"
+    )
+
+@st.cache_resource
+def load_flair_model():
+    import flair
+    import torch
+    from flair.models import SequenceTagger
+
+    flair.device = torch.device("cpu")
+
+    return SequenceTagger.load(
+        str(MODEL_DIR / "best-model-sf.pt")
+    )
+
+@st.cache_resource
+def load_rental_keyword_model():
+    import joblib
+    return joblib.load(
+        MODEL_DIR / "rental_keyword_model.joblib"
+    )
+
+@st.cache_resource
+def load_rental_slim_model():
+    import joblib
+    return joblib.load(
+        MODEL_DIR / "rental_slim_model.joblib"
+    )
+
+
+# DATABASE - PUBLIC DEMONSTRATION
+
+if "public_db_conn" not in st.session_state:
+
+    demo_conn = sqlite3.connect(
+        ":memory:",
+        check_same_thread=False
+    )
+
+    demo_conn.execute("""
         CREATE TABLE tenancy_records (
-            DOCUMENT_ID INTEGER PRIMARY KEY,
-            DOCUMENT_NAME TEXT,
+            DOCUMENT_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+            DOCUMENT_NAME TEXT UNIQUE,
             OWNER_NAME TEXT,
             TENANT_NAME TEXT,
             PROPERTY_ADDRESS TEXT,
@@ -36,47 +156,88 @@ if "conn" not in st.session_state:
         )
     """)
 
-    records = [
-        (1, "Tenancy_001.docx", "Alex Example", "Jordan Example",
-         "Unit A-01, Sample Residence, Kuala Lumpur",
-         "Condominium", "RM1500", "RM4500", "12 months",
-         "01/01/2026", "31/12/2026",
-         "Alex Example is the owner and Jordan Example is the tenant. "
-         "The property is a Condominium located at Unit A-01, "
-         "Sample Residence, Kuala Lumpur. The monthly rent is RM1500 "
-         "with a deposit of RM4500. The tenancy period is 12 months "
-         "from 01/01/2026 to 31/12/2026."),
-
-        (2, "Tenancy_002.docx", "Sam Example", "Taylor Example",
-         "Unit B-02, Sample Apartment, Penang",
-         "Apartment", "RM1200", "RM3600", "12 months",
-         "01/02/2026", "31/01/2027",
-         "Sam Example is the owner and Taylor Example is the tenant. "
-         "The property is an Apartment located at Unit B-02, "
-         "Sample Apartment, Penang. The monthly rent is RM1200 "
-         "with a deposit of RM3600. The tenancy period is 12 months "
-         "from 01/02/2026 to 31/01/2027."),
-
-        (3, "Tenancy_003.docx", "Morgan Example", "Casey Example",
-         "Unit C-03, Sample Heights, Selangor",
-         "Service Residence", "RM2200", "RM6600", "24 months",
-         "01/03/2026", "28/02/2028",
-         "Morgan Example is the owner and Casey Example is the tenant. "
-         "The property is a Service Residence located at Unit C-03, "
-         "Sample Heights, Selangor. The monthly rent is RM2200 "
-         "with a deposit of RM6600. The tenancy period is 24 months "
-         "from 01/03/2026 to 28/02/2028.")
+    demo_records = [
+        (
+            "Demo_Agreement_001.docx",
+            "Alex Example",
+            "Jordan Example",
+            "Unit A-01, Sample Residence",
+            "Residential",
+            "RM1500",
+            "RM4500",
+            "12 months",
+            "01/01/2026",
+            "31/12/2026"
+        ),
+        (
+            "Demo_Agreement_002.docx",
+            "Taylor Example",
+            "Morgan Example",
+            "Unit B-02, Sample Business Centre",
+            "Commercial",
+            "RM3500",
+            "RM10500",
+            "24 months",
+            "01/01/2026",
+            "31/12/2027"
+        ),
+        (
+            "Demo_Agreement_003.docx",
+            "Casey Example",
+            "Jamie Example",
+            "Unit C-03, Sample Apartment",
+            "Residential",
+            "RM2200",
+            "RM6600",
+            "12 months",
+            "01/03/2026",
+            "28/02/2027"
+        )
     ]
 
-    conn.executemany("""
-        INSERT INTO tenancy_records
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, records)
+    for record in demo_records:
 
-    conn.commit()
-    st.session_state.conn = conn
+        document_text = f"""
+        TENANCY AGREEMENT
 
-conn = st.session_state.conn
+        Owner: {record[1]}
+        Tenant: {record[2]}
+        Property Address: {record[3]}
+        Property Type: {record[4]}
+        Monthly Rent: {record[5]}
+        Security Deposit: {record[6]}
+        Tenancy Duration: {record[7]}
+        Tenancy Start: {record[8]}
+        Tenancy End: {record[9]}
+
+        This is a fictional tenancy agreement
+        created for academic demonstration purposes.
+        """
+
+        demo_conn.execute("""
+            INSERT INTO tenancy_records (
+                DOCUMENT_NAME,
+                OWNER_NAME,
+                TENANT_NAME,
+                PROPERTY_ADDRESS,
+                PROPERTY_TYPE,
+                MONTHLY_RENT,
+                DEPOSIT,
+                TENANCY_DURATION,
+                TENANCY_START,
+                TENANCY_END,
+                DOCUMENT_TEXT
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (*record, document_text))
+
+    demo_conn.commit()
+
+    st.session_state.public_db_conn = demo_conn
+
+conn = st.session_state.public_db_conn
+
+
 
 ENTITY_LABELS = [
     "OWNER_NAME",
@@ -183,31 +344,62 @@ def highlight_document(text, entities):
 
     return output
 
+
 # SIDEBAR
 
-st.sidebar.title("🏠 Real Estate DMS")
+with st.sidebar:
 
-st.sidebar.caption(
-    "Natural Language Processing Project"
-)
+    st.markdown("""
+        <div style="padding: 12px 0;">
+            <h2 style="color: white; margin-bottom: 0;">
+                🏢 RealEstate DMS
+            </h2>
+            <p style="color: #CBD5E1; font-size: 13px;">
+                Intelligent Document Management
+            </p>
+        </div>
+    """, unsafe_allow_html=True)
 
-page = st.sidebar.radio(
-    "Navigation",
-    [
-        "Dashboard",
-        "Upload Document",
-        "Search Documents",
-        "Database Management",
-        "Document Retrieval",
-        "Rental Classification",
-        "System Evaluation"
-    ]
-)
+    st.divider()
 
-st.sidebar.info(
-    "Demonstration mode: fictional tenancy records only. "
-    "Changes are temporary."
-)
+    st.markdown("### WORKSPACE")
+
+    navigation = {
+        "📊 Dashboard": "Dashboard",
+        "📤 Upload Document": "Upload Document",
+        "🔍 Search Documents": "Search Documents",
+        "🗃️ Database Management": "Database Management",
+        "📄 Document Retrieval": "Document Retrieval",
+        "🏘️ Rental Classification": "Rental Classification",
+        "📈 System Evaluation": "System Evaluation"
+    }
+
+    selected_page = st.radio(
+        "Navigation",
+        list(navigation.keys()),
+        label_visibility="collapsed"
+    )
+
+    page = navigation[selected_page]
+
+    st.divider()
+
+    st.markdown("### SYSTEM STATUS")
+
+    st.success("Demo database connected")
+    st.info(
+        "Public demonstration mode. All initial records "
+        "are fictional. Changes are temporary."
+    )
+
+    st.caption("Rule-based extraction available. Trained models are local-only in this release.")
+
+    st.divider()
+
+    st.caption("BMDS2123 | Natural Language Processing")
+    st.caption("Real Estate DMS © 2026")
+
+
 
 df = load_records()
 
@@ -215,7 +407,35 @@ df = load_records()
 
 if page == "Dashboard":
 
-    st.title("Real Estate Document Management System")
+    
+    st.markdown("""
+        <div style="
+            background: linear-gradient(110deg, #10243E, #1E5268);
+            padding: 32px;
+            border-radius: 15px;
+            margin-bottom: 25px;
+        ">
+            <p style="
+                color: #5EEAD4;
+                font-size: 13px;
+                letter-spacing: 2px;
+                margin: 0;
+            ">
+                INTELLIGENT PROPERTY MANAGEMENT
+            </p>
+            <h1 style="color: white; margin: 8px 0;">
+                Real Estate Document Management System
+            </h1>
+            <p style="color: #CBD5E1; margin: 0;">
+                Extract, manage, search and analyse tenancy
+                agreements using Natural Language Processing.
+            </p>
+        </div>
+    """, unsafe_allow_html=True)
+
+    st.subheader("📊 System Overview")
+    st.caption("Monitor document records and entity extraction coverage.")
+
 
     st.write(
         "An NLP-based system for managing, searching "
@@ -241,7 +461,7 @@ if page == "Dashboard":
 
     col1.metric("Documents", len(df))
     col2.metric("Entity Categories", len(ENTITY_LABELS))
-    col3.metric("Entity Coverage", f"{coverage:.1f}%")
+    col3.metric("Demo Field Coverage", f"{coverage:.1f}%")
     col4.metric("Database", "Connected")
 
     st.subheader("Document Overview")
@@ -261,6 +481,47 @@ if page == "Dashboard":
 
 # DOCUMENT UPLOAD AND ENTITY EXTRACTION
 
+
+    st.divider()
+
+    st.subheader("System Capabilities")
+
+    feature1, feature2, feature3 = st.columns(3)
+
+    with feature1:
+        with st.container(border=True):
+            st.markdown("### 🧠 Intelligent Extraction")
+            st.write(
+                "Extract nine tenancy entity categories "
+                "using validated rule-based extraction in this public demo. "
+                "Trained NER models are available in the local project."
+            )
+
+    with feature2:
+        with st.container(border=True):
+            st.markdown("### 🔍 Smart Document Search")
+            st.write(
+                "Retrieve tenancy agreements using "
+                "exact and similarity-based matching."
+            )
+
+    with feature3:
+        with st.container(border=True):
+            st.markdown("### 🏘️ Rental Classification")
+            st.write(
+                "The local project predicts rental tiers using trained keyword and slim models. "
+                "Live predictions are not enabled in this public release."
+            )
+
+    st.divider()
+
+    st.caption(
+        "BMDS2123 Natural Language Processing | "
+        "Real Estate Document Management System"
+    )
+
+
+
 elif page == "Upload Document":
 
     from docx import Document
@@ -268,13 +529,13 @@ elif page == "Upload Document":
     st.title("Upload Tenancy Agreement")
 
     st.info(
-        "Public demonstration: upload fictional or "
-        "anonymised documents only. Records are temporary."
+        "Please upload fictional or anonymised documents only. "
+        "Uploaded records are stored temporarily in your session."
     )
 
     st.caption(
-        "Automatic extraction using rule-based NLP. "
-        "Trained spaCy and Flair models are not connected yet."
+        "Public demo uses validated rule-based extraction. "
+        "Trained spaCy V3, Flair and hybrid extraction remain local-only."
     )
 
     uploaded_file = st.file_uploader(
@@ -374,6 +635,9 @@ elif page == "Upload Document":
 
     if uploaded_file is not None:
 
+        if uploaded_file.size > 2 * 1024 * 1024:
+            st.warning("Please upload a file of 2 MB or less.")
+            st.stop()
         try:
             document_text = extract_uploaded_text(
                 uploaded_file
@@ -387,12 +651,95 @@ elif page == "Upload Document":
             st.warning("No readable text found.")
             st.stop()
 
+        if len(document_text) > 50000:
+            st.warning("Please use a document of 50,000 characters or less.")
+            st.stop()
+
         st.subheader("Original Document Text")
 
         with st.expander("View extracted document text"):
             st.text(document_text)
 
-        entities = extract_entities(document_text)
+        
+        extraction_method = st.selectbox(
+            "Select NLP Extraction Model",
+            [
+                "Hybrid (spaCy V3 + Rules)",
+                "spaCy V3",
+                "Flair",
+                "Rule-Based"
+            ] if ENABLE_TRAINED_MODELS else ["Rule-Based (Validated)"]
+        )
+
+        entities = {
+            label: None for label in ENTITY_LABELS
+        }
+
+        try:
+
+            if extraction_method in [
+                "spaCy V3",
+                "Hybrid (spaCy V3 + Rules)"
+            ]:
+
+                nlp = load_spacy_model()
+                doc = nlp(document_text)
+
+                for ent in doc.ents:
+
+                    if ent.label_ in entities:
+                        if not entities[ent.label_]:
+                            entities[ent.label_] = ent.text
+
+                if extraction_method == "Hybrid (spaCy V3 + Rules)":
+
+                    entities = hybrid_extract_entities(
+                        document_text,
+                        nlp
+                    )
+
+            elif extraction_method == "Flair":
+
+                from flair.data import Sentence
+
+                tagger = load_flair_model()
+
+                sentence = Sentence(document_text)
+                tagger.predict(sentence)
+
+                label_mapping = {
+                    "OWNER_NAME": "OWNER_NAME",
+                    "TENANT_NAME": "TENANT_NAME",
+                    "PROPERTY": "PROPERTY_ADDRESS",
+                    "PROPERTY_T": "PROPERTY_TYPE",
+                    "MONTHLY": "MONTHLY_RENT",
+                    "DEPOSIT": "DEPOSIT",
+                    "TENANCY": "TENANCY_DURATION",
+                    "TENANCY_S": "TENANCY_START",
+                    "TENANCY_E": "TENANCY_END"
+                }
+
+                for span in sentence.get_spans("ner"):
+
+                    original_label = span.get_label("ner").value
+
+                    mapped_label = label_mapping.get(
+                        original_label,
+                        original_label
+                    )
+
+                    if mapped_label in entities:
+                        if not entities[mapped_label]:
+                            entities[mapped_label] = span.text
+
+            else:
+
+                entities = rule_extract_entities(document_text)
+
+        except Exception as error:
+
+            st.error("Entity extraction failed. Please try a shorter sample document.")
+            st.stop()
 
         detected = sum(
             bool(value)
@@ -542,7 +889,7 @@ elif page == "Database Management":
         df["DOCUMENT_ID"] == selected_id
     ].iloc[0]
 
-    with st.form("edit_record"):
+    with st.form(f"edit_record_{selected_id}"):
 
         st.subheader("Edit Tenancy Information")
 
@@ -620,35 +967,225 @@ elif page == "Document Retrieval":
         unsafe_allow_html=True
     )
 
+
 # RENTAL CLASSIFICATION
 
 elif page == "Rental Classification":
 
     st.title("Rental Tier Classification")
 
-    st.info(
-        "This demonstration uses illustrative rental thresholds, "
-        "not the trained machine learning model."
+    if not ENABLE_TRAINED_MODELS:
+        st.info("Live trained rental predictions are available in the local version. Model files are not included in this public demo.")
+        st.markdown("**Keyword model:** TF-IDF and Logistic Regression using property name, area, type, furnishing and facilities.")
+        st.markdown("**Slim model:** TF-IDF and Logistic Regression using city, area and facilities.")
+        st.stop()
+
+    st.caption(
+        "Rental tier prediction using trained TF-IDF "
+        "and Logistic Regression models."
     )
 
-    rent = st.number_input(
-        "Monthly rent (RM)",
-        min_value=0,
-        value=1500,
-        step=100
+    rental_method = st.selectbox(
+        "Select Classification Model",
+        [
+            "Keyword Model",
+            "Slim Model"
+        ]
     )
 
-    if st.button("Classify Rental Tier"):
+    st.subheader("Property Information")
 
-        if rent < 1000:
-            tier = "Low"
-        elif rent < 2000:
-            tier = "Mid"
-        else:
-            tier = "High"
+    def clean(value):
+        return str(value).strip().lower().replace(" ", "_")
 
-        st.metric("Demonstration Rental Tier", tier)
+    if rental_method == "Keyword Model":
 
+        property_name = st.text_input(
+            "Property Name"
+        )
+
+        location = st.text_input(
+            "Location / Area",
+            placeholder="Kuala Lumpur - Cheras"
+        )
+
+        property_type = st.selectbox(
+            "Property Type",
+            [
+                "Apartment",
+                "Condominium",
+                "Service Residence",
+                "Flat",
+                "Others"
+            ]
+        )
+
+        furnished = st.selectbox(
+            "Furnishing",
+            [
+                "Fully Furnished",
+                "Partially Furnished",
+                "Not Furnished"
+            ]
+        )
+
+    else:
+
+        city = st.text_input(
+            "City",
+            placeholder="Kuala Lumpur"
+        )
+
+        area = st.text_input(
+            "Area",
+            placeholder="Cheras"
+        )
+
+    facilities = st.multiselect(
+        "Property Facilities",
+        [
+            "Parking",
+            "Security",
+            "Lift",
+            "Swimming Pool",
+            "Gymnasium",
+            "Playground",
+            "Multipurpose Hall",
+            "Sauna",
+            "Barbeque Area",
+            "Jogging Track",
+            "Mini Market",
+            "Near KTM/LRT"
+        ]
+    )
+
+    additional = st.text_input(
+        "Additional Facilities (comma-separated)",
+        placeholder="Washing Machine, Cooking Allowed"
+    )
+
+    if st.button("Predict Rental Tier", type="primary"):
+
+        try:
+
+            words = [
+                clean(item)
+                for item in facilities
+            ]
+
+            words += [
+                clean(item)
+                for item in additional.split(",")
+                if item.strip() and not item.strip().isdigit()
+            ]
+
+            if rental_method == "Keyword Model":
+
+                words.append(
+                    "area_" + clean(
+                        location.split(" - ")[-1]
+                    )
+                )
+
+                words.append(
+                    "furnish_" + clean(furnished)
+                )
+
+                words.append(
+                    "type_" + clean(property_type)
+                )
+
+                skip = ["the", "and", "sdn", "bhd"]
+
+                words += [
+                    "name_" + word
+                    for word in property_name.lower().split()
+                    if word.isalpha()
+                    and len(word) > 2
+                    and word not in skip
+                ]
+
+                rental_model = load_rental_keyword_model()
+
+            else:
+
+                words = list(dict.fromkeys(words))
+
+                if area.strip():
+                    words.append("area_" + clean(area))
+
+                if city.strip():
+                    words.append("city_" + clean(city))
+
+                rental_model = load_rental_slim_model()
+
+            input_text = " ".join(words)
+
+            if not input_text.strip():
+
+                st.warning(
+                    "Please enter property information."
+                )
+                st.stop()
+
+            vectorizer = rental_model.steps[0][1]
+
+            if vectorizer.transform([input_text]).nnz == 0:
+
+                st.warning(
+                    "None of the entered features are "
+                    "recognised by the trained model."
+                )
+                st.stop()
+
+            prediction = rental_model.predict(
+                [input_text]
+            )[0]
+
+            probabilities = rental_model.predict_proba(
+                [input_text]
+            )[0]
+
+            classes = rental_model.classes_
+
+            st.divider()
+
+            st.subheader("Classification Result")
+
+            st.metric(
+                "Predicted Rental Tier",
+                prediction
+            )
+
+            probability_df = pd.DataFrame({
+                "Rental Tier": classes,
+                "Model Probability (%)": probabilities * 100
+            })
+
+            st.bar_chart(
+                probability_df.set_index("Rental Tier")
+            )
+
+            st.dataframe(
+                probability_df.round(2),
+                hide_index=True,
+                use_container_width=True
+            )
+
+            with st.expander("View Processed NLP Features"):
+                st.code(input_text)
+
+            st.info(
+                "The prediction is based on learned "
+                "property characteristics, not a fixed "
+                "monthly rental threshold."
+            )
+
+        except Exception as error:
+
+            st.error(
+                f"Rental classification failed: {error}"
+            )
 
 # SYSTEM EVALUATION
 
@@ -673,13 +1210,15 @@ elif page == "System Evaluation":
 
     project_folder = Path(__file__).resolve().parent
 
-    graph_files = sorted([
-        path for path in project_folder.rglob("*.png")
-        if not any(
-            part.startswith(".")
-            for part in path.relative_to(project_folder).parts
-        )
-    ])
+    approved_graphs = [
+        "ner_comparison.png", "ner_training_loss.png",
+        "spacy_v3_comparison.png", "spacy_v3_entity_scores.png",
+        "spacy_v3_training_loss.png", "spacy_v3_validation_scores.png",
+        "final_entity_coverage.png", "search_response_time.png",
+        "functional_testing_results.png"
+    ]
+    graph_files = [project_folder / name for name in approved_graphs
+                   if (project_folder / name).is_file()]
 
     if graph_files:
 
