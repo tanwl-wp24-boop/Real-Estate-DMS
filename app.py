@@ -95,6 +95,11 @@ MODEL_DIR = Path(__file__).resolve().parent / "models"
 
 # Public demo: trained artifacts have not been cleared for release.
 ENABLE_TRAINED_MODELS = False
+RENTAL_MODEL_DIR = Path(__file__).resolve().parent
+ENABLE_RENTAL_MODELS = all(
+    (RENTAL_MODEL_DIR / name).is_file()
+    for name in ("rental_keyword_model.joblib", "rental_slim_model.joblib")
+)
 
 @st.cache_resource
 def load_spacy_model():
@@ -119,14 +124,14 @@ def load_flair_model():
 def load_rental_keyword_model():
     import joblib
     return joblib.load(
-        MODEL_DIR / "rental_keyword_model.joblib"
+        RENTAL_MODEL_DIR / "rental_keyword_model.joblib"
     )
 
 @st.cache_resource
 def load_rental_slim_model():
     import joblib
     return joblib.load(
-        MODEL_DIR / "rental_slim_model.joblib"
+        RENTAL_MODEL_DIR / "rental_slim_model.joblib"
     )
 
 
@@ -392,7 +397,8 @@ with st.sidebar:
         "are fictional. Changes are temporary."
     )
 
-    st.caption("Rule-based extraction available. Trained models are local-only in this release.")
+    st.caption("Validated rule-based extraction available. Trained NER models remain local-only.")
+    st.caption("Rental models: files available" if ENABLE_RENTAL_MODELS else "Rental models: unavailable")
 
     st.divider()
 
@@ -509,8 +515,8 @@ if page == "Dashboard":
         with st.container(border=True):
             st.markdown("### 🏘️ Rental Classification")
             st.write(
-                "The local project predicts rental tiers using trained keyword and slim models. "
-                "Live predictions are not enabled in this public release."
+                "Predict rental tiers using trained keyword and slim models."
+                if ENABLE_RENTAL_MODELS else "Trained rental models are not currently available online."
             )
 
     st.divider()
@@ -974,8 +980,8 @@ elif page == "Rental Classification":
 
     st.title("Rental Tier Classification")
 
-    if not ENABLE_TRAINED_MODELS:
-        st.info("Live trained rental predictions are available in the local version. Model files are not included in this public demo.")
+    if not ENABLE_RENTAL_MODELS:
+        st.info("The rental model files are unavailable in this deployment.")
         st.markdown("**Keyword model:** TF-IDF and Logistic Regression using property name, area, type, furnishing and facilities.")
         st.markdown("**Slim model:** TF-IDF and Logistic Regression using city, area and facilities.")
         st.stop()
