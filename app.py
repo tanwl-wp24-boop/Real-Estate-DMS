@@ -93,8 +93,8 @@ from hybrid_ner import hybrid_extract_entities, rule_extract_entities
 
 MODEL_DIR = Path(__file__).resolve().parent / "models"
 
-# Public demo: trained artifacts have not been cleared for release.
-ENABLE_TRAINED_MODELS = False
+# Enable spaCy only when its approved model is present.
+ENABLE_TRAINED_MODELS = (MODEL_DIR / "spacy_tenancy_ner_v3" / "config.cfg").is_file()
 RENTAL_MODEL_DIR = Path(__file__).resolve().parent
 ENABLE_RENTAL_MODELS = all(
     (RENTAL_MODEL_DIR / name).is_file()
@@ -397,7 +397,8 @@ with st.sidebar:
         "are fictional. Changes are temporary."
     )
 
-    st.caption("Validated rule-based extraction available. Trained NER models remain local-only.")
+    st.caption("spaCy V3 and Hybrid NER: model files available" if ENABLE_TRAINED_MODELS else "spaCy V3 unavailable; validated rules available.")
+    st.caption("Flair NER remains local-only.")
     st.caption("Rental models: files available" if ENABLE_RENTAL_MODELS else "Rental models: unavailable")
 
     st.divider()
@@ -499,8 +500,8 @@ if page == "Dashboard":
             st.markdown("### 🧠 Intelligent Extraction")
             st.write(
                 "Extract nine tenancy entity categories "
-                "using validated rule-based extraction in this public demo. "
-                "Trained NER models are available in the local project."
+                "using spaCy V3, Hybrid NER and validated rules."
+                if ENABLE_TRAINED_MODELS else "Extract entities using validated rules."
             )
 
     with feature2:
@@ -540,8 +541,8 @@ elif page == "Upload Document":
     )
 
     st.caption(
-        "Public demo uses validated rule-based extraction. "
-        "Trained spaCy V3, Flair and hybrid extraction remain local-only."
+        "Choose spaCy V3, Hybrid NER or validated rules. Flair remains local-only."
+        if ENABLE_TRAINED_MODELS else "Validated rules available; trained NER unavailable."
     )
 
     uploaded_file = st.file_uploader(
@@ -672,8 +673,7 @@ elif page == "Upload Document":
             [
                 "Hybrid (spaCy V3 + Rules)",
                 "spaCy V3",
-                "Flair",
-                "Rule-Based"
+                "Rule-Based (Validated)"
             ] if ENABLE_TRAINED_MODELS else ["Rule-Based (Validated)"]
         )
 
@@ -683,68 +683,17 @@ elif page == "Upload Document":
 
         try:
 
-            if extraction_method in [
-                "spaCy V3",
-                "Hybrid (spaCy V3 + Rules)"
-            ]:
-
-                nlp = load_spacy_model()
-                doc = nlp(document_text)
-
+            if extraction_method == "Hybrid (spaCy V3 + Rules)":
+                entities = hybrid_extract_entities(document_text, load_spacy_model())
+            elif extraction_method == "spaCy V3":
+                doc = load_spacy_model()(document_text)
                 for ent in doc.ents:
-
-                    if ent.label_ in entities:
-                        if not entities[ent.label_]:
-                            entities[ent.label_] = ent.text
-
-                if extraction_method == "Hybrid (spaCy V3 + Rules)":
-
-                    entities = hybrid_extract_entities(
-                        document_text,
-                        nlp
-                    )
-
-            elif extraction_method == "Flair":
-
-                from flair.data import Sentence
-
-                tagger = load_flair_model()
-
-                sentence = Sentence(document_text)
-                tagger.predict(sentence)
-
-                label_mapping = {
-                    "OWNER_NAME": "OWNER_NAME",
-                    "TENANT_NAME": "TENANT_NAME",
-                    "PROPERTY": "PROPERTY_ADDRESS",
-                    "PROPERTY_T": "PROPERTY_TYPE",
-                    "MONTHLY": "MONTHLY_RENT",
-                    "DEPOSIT": "DEPOSIT",
-                    "TENANCY": "TENANCY_DURATION",
-                    "TENANCY_S": "TENANCY_START",
-                    "TENANCY_E": "TENANCY_END"
-                }
-
-                for span in sentence.get_spans("ner"):
-
-                    original_label = span.get_label("ner").value
-
-                    mapped_label = label_mapping.get(
-                        original_label,
-                        original_label
-                    )
-
-                    if mapped_label in entities:
-                        if not entities[mapped_label]:
-                            entities[mapped_label] = span.text
-
+                    if ent.label_ in entities and not entities[ent.label_]:
+                        entities[ent.label_] = ent.text
             else:
-
                 entities = rule_extract_entities(document_text)
-
-        except Exception as error:
-
-            st.error("Entity extraction failed. Please try a shorter sample document.")
+        except Exception:
+            st.error("Extraction failed. Try Rule-Based (Validated) or check the deployment logs.")
             st.stop()
 
         detected = sum(
